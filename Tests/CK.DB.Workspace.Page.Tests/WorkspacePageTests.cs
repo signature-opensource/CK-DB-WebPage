@@ -142,11 +142,21 @@ public class WorkspacePageTests
 
         using( SqlStandardCallContext ctx = new() )
         {
+            // The name is unique to the run (it stays too long for a page) and the workspace is destroyed: a fixed name
+            // accumulates in the database until its 99 suffixes are taken (the creation then fails: GroupName.CanNotBeNull).
+            workspaceName = $"{workspaceName}-{Guid.NewGuid():N}"[..Math.Min( 128, workspaceName.Length + 33 )];
             var workspace = await workspaceTable.CreateWorkspaceAsync( ctx, 1, workspaceName );
-            workspace.Name.ShouldStartWith( workspaceName );
+            try
+            {
+                workspace.Name.ShouldStartWith( workspaceName );
 
-            await Util.Invokable( () => workspacePagePkg.PlugWorkspacePageAsync( ctx, 1, workspace.WorkspaceId ) )
-                                  .ShouldThrowAsync<Exception>();
+                await Util.Invokable( () => workspacePagePkg.PlugWorkspacePageAsync( ctx, 1, workspace.WorkspaceId ) )
+                                      .ShouldThrowAsync<Exception>();
+            }
+            finally
+            {
+                await workspaceTable.DestroyWorkspaceAsync( ctx, 1, workspace.WorkspaceId, forceDestroy: true );
+            }
         }
     }
 
